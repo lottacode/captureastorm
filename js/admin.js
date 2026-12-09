@@ -126,28 +126,64 @@
                 </div>
             `).join('');
 
+            const editedHtml = (g.editedPhotos || []).map(p => `
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f0f0f0; font-size: 0.9rem;">
+                    <span>${escapeHtml(p.filename)}</span>
+                    <button type="button" class="cg-filter-btn admin-del-edited-btn" data-photo-id="${escapeHtml(p.id)}" style="padding: 4px 10px; font-size: 0.8rem;">Remove</button>
+                </div>
+            `).join('');
+
             return `
                 <div class="admin-card" style="flex-direction: column; align-items: stretch;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
                         <div>
                             <strong style="color: #2c3e50; font-size: 1.1rem;">${escapeHtml(g.client_name)} — ${escapeHtml(g.session_title)}</strong>
                             <div style="color: #666; font-size: 0.9rem; margin-top: 4px;">
-                                ${g.photoCount} photo(s) &bull;
+                                ${g.photoCount} proof(s) &bull;
+                                ${g.editedCount || 0} edited &bull;
                                 Limit: ${g.max_selections ? g.max_selections : 'Unlimited'} &bull;
                                 Created: ${new Date(g.created_at).toLocaleDateString()}
                             </div>
+                            <label style="display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.92rem; font-weight: 600; color: #2c3e50; cursor: pointer;">
+                                <input type="checkbox" class="admin-edited-toggle" data-id="${escapeHtml(g.id)}" ${g.edited_available ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: #e74c3c; cursor: pointer;">
+                                Make edited photos available to client
+                            </label>
                         </div>
-                        <div style="display: flex; gap: 8px;">
-                            ${g.photoCount ? `<button type="button" class="cg-filter-btn admin-toggle-photos" data-id="${escapeHtml(g.id)}">Manage Photos</button>` : ''}
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            ${g.photoCount ? `<button type="button" class="cg-filter-btn admin-toggle-photos" data-id="${escapeHtml(g.id)}">Manage Proofs</button>` : ''}
+                            ${g.editedCount ? `<button type="button" class="cg-filter-btn admin-toggle-edited" data-id="${escapeHtml(g.id)}">Manage Edited</button>` : ''}
                             <button type="button" class="cg-secondary-btn admin-del-btn" data-id="${escapeHtml(g.id)}">Delete Gallery</button>
                         </div>
                     </div>
                     <div class="admin-photos-drawer" id="drawer-${escapeHtml(g.id)}" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e1e8ed;">
+                        <strong style="display: block; margin-bottom: 6px; font-size: 0.85rem; color: #666;">Proof Photos</strong>
                         ${photosHtml}
+                    </div>
+                    <div class="admin-photos-drawer" id="edited-drawer-${escapeHtml(g.id)}" style="display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e1e8ed;">
+                        <strong style="display: block; margin-bottom: 6px; font-size: 0.85rem; color: #666;">Edited Photos</strong>
+                        ${editedHtml}
                     </div>
                 </div>
             `;
         }).join('');
+
+        container.querySelectorAll('.admin-edited-toggle').forEach(cb => {
+            cb.addEventListener('change', async () => {
+                cb.disabled = true;
+                try {
+                    await apiAdmin('POST', {
+                        action: 'toggle_edited_available',
+                        galleryId: cb.dataset.id,
+                        editedAvailable: cb.checked,
+                    });
+                } catch (err) {
+                    cb.checked = !cb.checked;
+                    alert(err.message || 'Could not update availability.');
+                } finally {
+                    cb.disabled = false;
+                }
+            });
+        });
 
         container.querySelectorAll('.admin-toggle-photos').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -155,14 +191,32 @@
                 if (!drawer) return;
                 const open = drawer.style.display === 'block';
                 drawer.style.display = open ? 'none' : 'block';
-                btn.textContent = open ? 'Manage Photos' : 'Hide Photos';
+                btn.textContent = open ? 'Manage Proofs' : 'Hide Proofs';
+            });
+        });
+
+        container.querySelectorAll('.admin-toggle-edited').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const drawer = document.getElementById(`edited-drawer-${btn.dataset.id}`);
+                if (!drawer) return;
+                const open = drawer.style.display === 'block';
+                drawer.style.display = open ? 'none' : 'block';
+                btn.textContent = open ? 'Manage Edited' : 'Hide Edited';
             });
         });
 
         container.querySelectorAll('.admin-del-photo-btn').forEach(btn => {
             btn.addEventListener('click', async () => {
-                if (!confirm('Remove this photo from the gallery?')) return;
+                if (!confirm('Remove this proof photo from the gallery?')) return;
                 await apiAdmin('DELETE', null, `?photoId=${encodeURIComponent(btn.dataset.photoId)}`);
+                await loadDashboard();
+            });
+        });
+
+        container.querySelectorAll('.admin-del-edited-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                if (!confirm('Remove this edited photo from the gallery?')) return;
+                await apiAdmin('DELETE', null, `?editedPhotoId=${encodeURIComponent(btn.dataset.photoId)}`);
                 await loadDashboard();
             });
         });
@@ -266,12 +320,14 @@
     async function handleUploadPhotos(e) {
         e.preventDefault();
         const galleryId = document.getElementById('au-gallery-select').value;
+        const uploadType = document.getElementById('au-upload-type').value;
         const files = Array.from(document.getElementById('au-files').files || []);
         const statusEl = document.getElementById('au-status');
         const btn = document.getElementById('au-upload-btn');
 
         if (!galleryId || !files.length) return;
 
+        const isEdited = uploadType === 'edited';
         btn.disabled = true;
         try {
             for (let i = 0; i < files.length; i++) {
@@ -284,6 +340,7 @@
                     galleryId,
                     filename: file.name,
                     contentType,
+                    folder: isEdited ? 'edited' : 'proofs',
                 });
 
                 const putRes = await fetch(signedUrl, {
@@ -296,7 +353,7 @@
                 }
 
                 await apiAdmin('POST', {
-                    action: 'add_photo',
+                    action: isEdited ? 'add_edited_photo' : 'add_photo',
                     galleryId,
                     filename: file.name,
                     storagePath: path,
@@ -304,8 +361,8 @@
                 });
             }
 
-            statusEl.textContent = `Uploaded ${files.length} photo(s) successfully!`;
-            e.target.reset();
+            statusEl.textContent = `Uploaded ${files.length} ${isEdited ? 'edited ' : ''}photo(s) successfully!`;
+            document.getElementById('au-files').value = '';
             await loadDashboard();
         } catch (err) {
             statusEl.textContent = err.message || 'Upload error.';

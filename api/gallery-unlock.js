@@ -19,7 +19,7 @@ export default async function handler(req, res) {
 
         const pwHash = hashPassword(password);
         const rows = await supabaseRest(
-            `galleries?password_hash=eq.${pwHash}&select=id,client_name,session_title,max_selections,instructions&limit=1`
+            `galleries?password_hash=eq.${pwHash}&select=id,client_name,session_title,max_selections,instructions,edited_available&limit=1`
         );
 
         if (!rows || !rows.length) {
@@ -27,16 +27,30 @@ export default async function handler(req, res) {
         }
 
         const gallery = rows[0];
-        const photos = await supabaseRestAll(
-            `gallery_photos?gallery_id=eq.${gallery.id}&order=sort_order.asc,created_at.asc&select=id,filename,storage_path,external_url`
-        );
+        const [photos, editedRows] = await Promise.all([
+            supabaseRestAll(
+                `gallery_photos?gallery_id=eq.${gallery.id}&order=sort_order.asc,created_at.asc&select=id,filename,storage_path,external_url`
+            ),
+            gallery.edited_available
+                ? supabaseRestAll(
+                    `edited_photos?gallery_id=eq.${gallery.id}&order=sort_order.asc,created_at.asc&select=id,filename,storage_path,external_url`
+                )
+                : Promise.resolve([]),
+        ]);
 
-        const storagePaths = (photos || [])
-            .map(p => p.storage_path)
-            .filter(Boolean);
-        const signedMap = await createR2SignedReadUrls(storagePaths, 7200);
+        const allStoragePaths = [
+            ...(photos || []).map(p => p.storage_path),
+            ...(editedRows || []).map(p => p.storage_path),
+        ].filter(Boolean);
+        const signedMap = await createR2SignedReadUrls(allStoragePaths, 7200);
 
         const images = (photos || []).map(p => ({
+            id: p.id,
+            name: p.filename,
+            url: p.storage_path ? signedMap[p.storage_path] : p.external_url,
+        })).filter(img => Boolean(img.url));
+
+        const editedImages = (editedRows || []).map(p => ({
             id: p.id,
             name: p.filename,
             url: p.storage_path ? signedMap[p.storage_path] : p.external_url,
@@ -53,6 +67,8 @@ export default async function handler(req, res) {
                 maxSelections: gallery.max_selections,
                 instructions: gallery.instructions || 'Select the photos you would like edited and submit your choices when ready.',
                 images,
+                editedAvailable: Boolean(gallery.edited_available),
+                editedImages,
             },
         });
     } catch (err) {

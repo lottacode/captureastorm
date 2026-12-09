@@ -68,14 +68,21 @@
 
                 <!-- Upload Photos Form -->
                 <div class="contact-form" style="margin: 0; max-width: none;">
-                    <h3 style="color: #2c3e50; margin-bottom: 1rem;">Upload Proof Photos</h3>
+                    <h3 style="color: #2c3e50; margin-bottom: 1rem;">Upload Photos</h3>
                     <form id="adminUploadForm">
                         <div class="form-group">
                             <label for="au-gallery-select">Target Gallery</label>
                             <select id="au-gallery-select" required></select>
                         </div>
                         <div class="form-group">
-                            <label for="au-files">Select Proof Images (JPG / PNG / WebP)</label>
+                            <label for="au-upload-type">Photo Type</label>
+                            <select id="au-upload-type">
+                                <option value="proofs">Proofs (for client selection)</option>
+                                <option value="edited">Edited Photos (final delivery)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="au-files">Select Images (JPG / PNG / WebP)</label>
                             <input type="file" id="au-files" accept="image/*" multiple required>
                         </div>
                         <p id="au-status" style="color: #2c3e50; font-weight: 600; margin-bottom: 1rem;"></p>

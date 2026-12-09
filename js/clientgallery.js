@@ -8,6 +8,7 @@
     let currentFilter = 'all'; // 'all' | 'selected'
     let lightboxIndex = -1;
     let visibleImages = [];
+    let lightboxIsEdited = false;
 
     function draftStorageKey(galleryId) {
         return `cg_draft_${galleryId}`;
@@ -102,8 +103,93 @@
         document.getElementById('cg-filter-all').classList.add('active');
         document.getElementById('cg-filter-selected').classList.remove('active');
 
+        renderEditedSection();
         renderGrid();
         updateCounter();
+    }
+
+    function renderEditedSection() {
+        const section = document.getElementById('cg-edited-section');
+        const grid = document.getElementById('cg-edited-grid');
+        const subtitle = document.getElementById('cg-edited-subtitle');
+        if (!section || !grid) return;
+
+        const edited = (activeGallery && activeGallery.editedAvailable && Array.isArray(activeGallery.editedImages))
+            ? activeGallery.editedImages
+            : [];
+
+        if (!edited.length) {
+            section.style.display = 'none';
+            grid.innerHTML = '';
+            return;
+        }
+
+        section.style.display = 'block';
+        subtitle.textContent = `${edited.length} edited photo(s) ready to view and download`;
+        grid.innerHTML = '';
+
+        edited.forEach((imgObj, idx) => {
+            const card = document.createElement('div');
+            card.className = 'cg-card';
+
+            const thumbWrap = document.createElement('div');
+            thumbWrap.className = 'cg-thumb-wrap';
+            thumbWrap.style.cursor = 'zoom-in';
+            thumbWrap.onclick = () => openEditedLightbox(idx);
+
+            const img = document.createElement('img');
+            img.src = imgObj.url;
+            img.alt = imgObj.name;
+            img.loading = 'lazy';
+            img.style.pointerEvents = 'auto';
+            thumbWrap.appendChild(img);
+
+            const footer = document.createElement('div');
+            footer.className = 'cg-card-footer';
+
+            const topRow = document.createElement('div');
+            topRow.className = 'cg-card-row';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'cg-filename';
+            nameSpan.textContent = imgObj.name;
+            nameSpan.title = imgObj.name;
+
+            const dlBtn = document.createElement('button');
+            dlBtn.type = 'button';
+            dlBtn.className = 'cg-select-btn selected';
+            dlBtn.textContent = 'Download';
+            dlBtn.onclick = async (ev) => {
+                ev.stopPropagation();
+                dlBtn.disabled = true;
+                dlBtn.textContent = 'Saving...';
+                try {
+                    const res = await fetch(imgObj.url);
+                    const blob = await res.blob();
+                    const blobUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = blobUrl;
+                    a.download = imgObj.name;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(blobUrl);
+                } catch {
+                    window.open(imgObj.url, '_blank', 'noopener');
+                } finally {
+                    dlBtn.disabled = false;
+                    dlBtn.textContent = 'Download';
+                }
+            };
+
+            topRow.appendChild(nameSpan);
+            topRow.appendChild(dlBtn);
+            footer.appendChild(topRow);
+
+            card.appendChild(thumbWrap);
+            card.appendChild(footer);
+            grid.appendChild(card);
+        });
     }
 
     function lockGallery() {
@@ -253,6 +339,16 @@
 
     function openLightbox(idx) {
         if (!visibleImages.length) return;
+        lightboxIsEdited = false;
+        lightboxIndex = idx;
+        renderLightboxImage();
+        document.getElementById('cgLightbox').style.display = 'block';
+    }
+
+    function openEditedLightbox(idx) {
+        const edited = (activeGallery && activeGallery.editedImages) || [];
+        if (!edited.length) return;
+        lightboxIsEdited = true;
         lightboxIndex = idx;
         renderLightboxImage();
         document.getElementById('cgLightbox').style.display = 'block';
@@ -264,12 +360,20 @@
     }
 
     function renderLightboxImage() {
-        const imgObj = visibleImages[lightboxIndex];
+        const list = lightboxIsEdited ? (activeGallery.editedImages || []) : visibleImages;
+        const imgObj = list[lightboxIndex];
         if (!imgObj) return;
         document.getElementById('cg-lb-img').src = imgObj.url;
         document.getElementById('cg-lb-img').alt = imgObj.name;
-        document.getElementById('cg-lb-filename').textContent = `${imgObj.name} (${lightboxIndex + 1} / ${visibleImages.length})`;
-        updateLightboxSelectBtn(imgObj.name);
+        document.getElementById('cg-lb-filename').textContent = `${imgObj.name} (${lightboxIndex + 1} / ${list.length})`;
+
+        const wm = document.querySelector('#cgLightbox .cg-watermark');
+        if (wm) wm.style.display = lightboxIsEdited ? 'none' : 'flex';
+
+        const selBtn = document.getElementById('cg-lb-select-btn');
+        if (selBtn) selBtn.style.display = lightboxIsEdited ? 'none' : 'inline-block';
+
+        if (!lightboxIsEdited) updateLightboxSelectBtn(imgObj.name);
     }
 
     function updateLightboxSelectBtn(name) {
@@ -280,8 +384,9 @@
     }
 
     function stepLightbox(delta) {
-        if (!visibleImages.length) return;
-        lightboxIndex = (lightboxIndex + delta + visibleImages.length) % visibleImages.length;
+        const list = lightboxIsEdited ? (activeGallery.editedImages || []) : visibleImages;
+        if (!list.length) return;
+        lightboxIndex = (lightboxIndex + delta + list.length) % list.length;
         renderLightboxImage();
     }
 
